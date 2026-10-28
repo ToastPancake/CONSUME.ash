@@ -140,6 +140,18 @@ int daily_limit(item it)
 			return get_property("_hodgmansBlanketDrunk").to_boolean() ? 0 : 1;
 		case $item[tin cup of mulligan stew]:
 			return get_property("_mulliganStewEaten").to_boolean() ? 0 : 1;
+		case $item[grogtini]:
+		case $item[bodyslam]:
+		case $item[dirty martini]:
+		case $item[vesper]:
+		case $item[cherry bomb]:
+		case $item[sangria del diablo]:
+			for(int i = item_amount($item[tiny plastic sword]); i > 0; --i) {
+				if(creatable_turns(it, i) <= free_crafts() + free_mixes()) {
+					return i;
+				}
+			}
+			return 0;
 		// TODO: MOOOOOOOOOOOOOORE
 		default: return -1;
 	}

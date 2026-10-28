@@ -73,6 +73,19 @@ boolean care_about_ingredients(item it)
 		return false;
 	}
 
+	boolean [item] exceptions = $items[
+		skewered cherry,
+		skewered jumbo olive,
+		skewered lime,
+	];
+
+	if(exceptions contains it) {
+		return true;
+	}
+
+	// tbh I don't remember why this is a rule, because it rules out multi-step ingredients
+	// that said I don't want to take it out at the same time as I add tps support, in case
+	// removing it DOES cause some sort of issue, I want those changes separate.
 	if(it.fullness <= 0 && it.inebriety <= 0 && it.spleen <= 0) {
 		return false;
 	}
@@ -100,6 +113,11 @@ int item_price(item it)
 {
 	switch(it)
 	{
+		case $item[tiny plastic sword]:
+			if(item_amount(it) > 0) {
+				return 0;
+			}
+			break;
 		case $item[Universal Seasoning]:
 			return 0;
 		case $item[distention pill]:
