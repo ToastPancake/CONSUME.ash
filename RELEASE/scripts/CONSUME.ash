@@ -971,8 +971,8 @@ Diet get_diet(OrganSpace space, OrganSpace max, boolean nightcap)
 			max.spleen += spleenGain;
 		}
 		// Keep a fork/mug resistance maximize from sacrificing planned capacity.
-		nightcap_capacity_constraints = ", stomach capacity " + stomach + " min, liver capacity " +
-			liver + " min, spleen capacity " + spleen + " min";
+		nightcap_capacity_constraints = ", stomach capacity, " + stomach + " min, liver capacity, " +
+			liver + " min, spleen capacity, " + spleen + " min";
 	}
 
 	d.handle_organ_expanders(space, max, nightcap);
@@ -1222,7 +1222,7 @@ void append_diet_action(buffer b, DietAction da, int amount, Diet d)
 		b.append("; ");
 	}
 	else if(da.organ == ORGAN_EQUIP)
-		b.append("maximize " + capacity_objective + nightcap_capacity_constraints + "; ");
+		b.append("maximize " + "-tie" + nightcap_capacity_constraints + "; ");
 	else if(da.organ == ORGAN_STOOPER)
 		b.append("familiar stooper; ");
 	else if(da.organ == ORGAN_MAXIMIZE_FOR_FORK_MUG)
