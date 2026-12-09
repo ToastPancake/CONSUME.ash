@@ -931,12 +931,49 @@ void handle_organ_expanders(Diet d, OrganSpace space, OrganSpace max, boolean ni
 	}
 }
 
+// The maximizer's speculative outfit includes equipped gear and outfit bonuses.
+string capacity_objective = "stomach capacity, liver capacity, spleen capacity, -tie";
+string nightcap_capacity_constraints;
+boolean explicit_organ_amounts = false;
+
+int projected_capacity(string modifier_name)
+{
+	return numeric_modifier("Generated:_spec", modifier_name).to_int();
+}
+
 Diet get_diet(OrganSpace space, OrganSpace max, boolean nightcap)
 {
 	evaluate_consumables_if_needed();
 
 	Diet d;
 	d.nightcap = nightcap;
+
+	boolean equipCapacity = false;
+	if(nightcap && !explicit_organ_amounts && my_class() != $class[Vampyre] &&
+		maximize(capacity_objective, true))
+	{
+		int stomach = projected_capacity("Stomach Capacity");
+		int liver = projected_capacity("Liver Capacity");
+		int spleen = projected_capacity("Spleen Capacity");
+		int stomachGain = stomach - numeric_modifier("Stomach Capacity").to_int();
+		int liverGain = liver - numeric_modifier("Liver Capacity").to_int();
+		int spleenGain = spleen - numeric_modifier("Spleen Capacity").to_int();
+
+		// Use the complete outfit's net changes, including anything it replaces.
+		equipCapacity = stomachGain + liverGain + spleenGain > 0;
+		if(equipCapacity)
+		{
+			space.fullness += stomachGain;
+			max.fullness += stomachGain;
+			space.inebriety += liverGain;
+			max.inebriety += liverGain;
+			space.spleen += spleenGain;
+			max.spleen += spleenGain;
+		}
+		// Keep a fork/mug resistance maximize from sacrificing planned capacity.
+		nightcap_capacity_constraints = ", stomach capacity " + stomach + " min, liver capacity " +
+			liver + " min, spleen capacity " + spleen + " min";
+	}
 
 	d.handle_organ_expanders(space, max, nightcap);
 
@@ -1083,7 +1120,14 @@ Diet get_diet(OrganSpace space, OrganSpace max, boolean nightcap)
 		}
 	}
 
-	if(d.has_equipment_changes())
+	if(equipCapacity)
+	{
+		DietAction organGear;
+		organGear.organ = ORGAN_EQUIP;
+		d.insert_action(organGear, 0);
+	}
+
+	if(equipCapacity || d.has_equipment_changes())
 	{
 		DietAction checkpoint;
 		checkpoint.organ = ORGAN_CHECKPOINT;
@@ -1177,10 +1221,12 @@ void append_diet_action(buffer b, DietAction da, int amount, Diet d)
 		b.append(da.sk.to_string());
 		b.append("; ");
 	}
+	else if(da.organ == ORGAN_EQUIP)
+		b.append("maximize " + capacity_objective + nightcap_capacity_constraints + "; ");
 	else if(da.organ == ORGAN_STOOPER)
 		b.append("familiar stooper; ");
 	else if(da.organ == ORGAN_MAXIMIZE_FOR_FORK_MUG)
-		b.append("maximize hp,10cold res,10hot res; ");
+		b.append("maximize hp,10cold res,10hot res" + nightcap_capacity_constraints + "; ");
 	else if(da.organ == ORGAN_CHECKPOINT)
 		b.append("checkpoint; ");
 	else if(da.organ == ORGAN_RESTORE)
@@ -1327,6 +1373,7 @@ void main(string command)
 				nightcap = true;
 				break;
 			case "ORGANS":
+				explicit_organ_amounts = true;
 				if(i + 3 < commands.count())
 				{
 					simulate = false;
