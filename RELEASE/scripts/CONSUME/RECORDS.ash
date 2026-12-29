@@ -152,6 +152,11 @@ record Diet
 	int [skill] casts;
 	item lastMayo;
 	boolean nightcap;
+	boolean planGluttony;
+	Consumable preferredFood;
+	item refundedFood;
+	int largestOpening;
+	boolean incomplete;
 };
 
 boolean within_limit(Diet d, item it)
@@ -286,6 +291,8 @@ OrganSpace total_space(Diet d)
 			case ORGAN_SPLEEN: os.spleen += da.space; break;
 		}
 	}
+	if(d.refundedFood != $item[none])
+		os.fullness -= 1;
 	return os;
 }
 

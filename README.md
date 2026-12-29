@@ -29,6 +29,28 @@ set CONSUME.BASEMEAT=275
 </pre>
 is what you would want to do if you are farming barf mountain and have the songboom boombox.
 
+## Gluttony Enthusiast (experimental)
+
+Add `GLUTTONY` when you have the skill and know today's refund is available.
+CONSUME can track refunds it confirms itself with `_CONSUMEGluttonyUsed`.
+It cannot detect uses by other scripts or manual eating before the run.
+
+```text
+CONSUME SIM GLUTTONY VALUE 1500
+CONSUME ALL GLUTTONY VALUE 1500
+CONSUME SIM NIGHTCAP GLUTTONY
+```
+
+The planner compares the ordinary order with diets that prioritize each
+eligible food of size six or more. A serving must fit at full size. The first
+qualifying food refunds one fullness, including in the ordinary order.
+The remaining choices use CONSUME's existing greedy planner.
+
+Run the script itself to check the refund during execution. Pasting the
+preview's commands bypasses that check. If the observed fullness change
+doesn't match, CONSUME stops after the serving. Check your organs and
+rerun without `GLUTTONY` to finish the diet.
+
 ## Supported
 
 * General diet

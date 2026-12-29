@@ -13,6 +13,14 @@ int songDuration = my_accordion_buff_duration();
 
 boolean firstPassComplete = false;
 boolean consumablesEvaluated = false;
+boolean requestGluttony = false;
+
+// Temporary until KoLmafia tracks uses made outside this script.
+boolean gluttony_available()
+{
+	return requestGluttony && have_skill(to_skill("Gluttony Enthusiast")) &&
+		!get_property("_CONSUMEGluttonyUsed").to_boolean();
+}
 
 int stomache_value(int space);
 int liver_value(int space);
@@ -483,6 +491,14 @@ Consumable best_spleen(Diet d, int space)
 
 Consumable best_stomache(Diet d, int space)
 {
+	// The full serving must fit before the skill can refund one fullness.
+	if(d.planGluttony && d.refundedFood == $item[none])
+	{
+		d.largestOpening = max(d.largestOpening, space);
+		if(d.preferredFood.it != $item[none] && d.preferredFood.space <= space &&
+			d.within_limit(d.preferredFood.it))
+			return d.preferredFood;
+	}
 	Consumable res = d.best_consumable(food, space);
 	if(space > 0 && res.it == $item[none])
 		print("Failed to find food of size " + space + "!", "red");
@@ -524,7 +540,16 @@ void fill_stomache(Diet d, OrganSpace space, OrganSpace max)
 		handle_organ_cleanings(d, best, space, max);
 		space.fullness -= best.space;
 		DietAction da = best.to_action(d);
-		d.add_action(da);
+		if(!d.add_action(da))
+		{
+			space.fullness += best.space;
+			break;
+		}
+		if(d.planGluttony && d.refundedFood == $item[none] && best.space >= 6)
+		{
+			d.refundedFood = best.it;
+			space.fullness += 1;
+		}
 		if(da.has_spork())
 			sort food by -value.get_value(d) / value.space;
 	}
@@ -945,12 +970,9 @@ int projected_capacity(string modifier_name)
 	return numeric_modifier("Generated:_spec", modifier_name).to_int();
 }
 
-Diet get_diet(OrganSpace space, OrganSpace max, boolean nightcap)
+boolean prepare_capacity(OrganSpace space, OrganSpace max, boolean nightcap)
 {
 	evaluate_consumables_if_needed();
-
-	Diet d;
-	d.nightcap = nightcap;
 
 	boolean equipCapacity = false;
 	if(nightcap && !explicit_organ_amounts && my_class() != $class[Vampyre] &&
@@ -979,6 +1001,16 @@ Diet get_diet(OrganSpace space, OrganSpace max, boolean nightcap)
 			liver + " min, spleen capacity, " + spleen + " min";
 	}
 
+	return equipCapacity;
+}
+
+Diet build_diet(OrganSpace space, OrganSpace max, boolean nightcap, boolean equipCapacity,
+	boolean planGluttony, Consumable preferredFood)
+{
+	Diet d;
+	d.nightcap = nightcap;
+	d.planGluttony = planGluttony;
+	d.preferredFood = preferredFood;
 	d.handle_organ_expanders(space, max, nightcap);
 
 	// do the shotglass drink first
@@ -1035,6 +1067,7 @@ Diet get_diet(OrganSpace space, OrganSpace max, boolean nightcap)
 			sort booze by -value.get_value(d) / value.space;
 		}
 	}
+	d.incomplete = space.fullness > 0 || space.inebriety > 0 || space.spleen > 0;
 	handle_chocolates(d);
 	handle_extra_time(d);
 	handle_clock(d);
@@ -1158,6 +1191,59 @@ Diet get_diet(OrganSpace space, OrganSpace max, boolean nightcap)
 	return d;
 }
 
+OrganSpace copy_space(OrganSpace original)
+{
+	return new OrganSpace(original.fullness, original.inebriety, original.spleen);
+}
+
+void copy_menu(Consumable [int] sourceMenu, Consumable [int] destination)
+{
+	foreach i,c in sourceMenu
+		destination[i] = c;
+}
+
+Diet get_diet(OrganSpace space, OrganSpace max, boolean nightcap)
+{
+	boolean equipCapacity = prepare_capacity(space, max, nightcap);
+	if(!gluttony_available())
+		return build_diet(space, max, nightcap, equipCapacity, false, new Consumable());
+
+	// Sporks and nightcaps reorder the shared menus. Restore the same starting
+	// order for every simulation without repeating the price or gear lookups.
+	Consumable [int] initialFood;
+	Consumable [int] initialBooze;
+	copy_menu(food, initialFood);
+	copy_menu(booze, initialBooze);
+	Diet best = build_diet(copy_space(space), copy_space(max), nightcap, equipCapacity, true, new Consumable());
+	float baselineProfit = best.total_profit();
+	float bestProfit = baselineProfit;
+	int opening = best.largestOpening;
+	foreach i,c in initialFood
+	{
+		if(c.space < 6 || c.space > opening || daily_limit(c.it) == 0)
+			continue;
+		copy_menu(initialFood, food);
+		copy_menu(initialBooze, booze);
+		Diet trial = build_diet(copy_space(space), copy_space(max), nightcap, equipCapacity, true, c);
+		if(trial.incomplete || trial.refundedFood != c.it)
+			continue;
+		float profit = trial.total_profit();
+		if(best.incomplete || profit > bestProfit)
+		{
+			best = trial;
+			bestProfit = profit;
+		}
+	}
+	copy_menu(initialFood, food);
+	copy_menu(initialBooze, booze);
+	if(best.refundedFood != $item[none])
+		print("Gluttony Enthusiast: " + best.refundedFood + " refunds 1 fullness. " +
+			"Estimated profit change vs. ordinary order: " + (bestProfit - baselineProfit).to_int().format() + " Meat.");
+	else
+		print("Gluttony Enthusiast: no qualifying food selected.");
+	return best;
+}
+
 Diet get_diet(int stom, int liv, int sple, boolean nightcap)
 {
 	return get_diet(new OrganSpace(stom, liv, sple),
@@ -1249,8 +1335,9 @@ void append_diet_action(buffer b, DietAction da, int amount, Diet d)
 		//print("BAD OCCURED", "red");
 }
 
-void append_diet(buffer b, Diet d)
+void append_diet(buffer b, Diet d, buffer meal, buffer remaining, buffer cleanup)
 {
+	d.lastMayo = $item[none];
 	// get everything first, so that if something is too expensive your diet
 	// isn't interrupted in the middle, since that's a pain in the butt
 	foreach it,amount in d.counts
@@ -1286,20 +1373,27 @@ void append_diet(buffer b, Diet d)
 		b.append($item[special seasoning].to_string());
 		b.append("; ");
 	}
-	DietAction last = d.actions[0];
-	int count = 0;
-	foreach i,da in d.actions
+	// Keep the triggering serving separate even when the next food is identical.
+	boolean pendingRefund = d.refundedFood != $item[none];
+	int i = 0;
+	while(i < d.actions.count())
 	{
-		if(!da.is_same(last))
+		DietAction da = d.actions[i];
+		if(pendingRefund && da.organ == ORGAN_STOMACHE && da.it == d.refundedFood)
 		{
-			b.append_diet_action(last, count, d);
-			count = 1;
-			last = da;
+			meal.append_diet_action(da, 1, d);
+			pendingRefund = false;
+			b = remaining;
+			i++;
+			continue;
 		}
-		else
-			count++;
+		int amount = 1;
+		while(i + amount < d.actions.count() && da.is_same(d.actions[i + amount]))
+			amount++;
+		b.append_diet_action(da, amount, d);
+		i += amount;
 	}
-	b.append_diet_action(last, count, d);
+	b = cleanup;
 	// take the seasoning from earlier back out
 	if(seasoningToCloset > 0)
 	{
@@ -1311,12 +1405,9 @@ void append_diet(buffer b, Diet d)
 	}
 }
 
-void print_diet(Diet d)
+void print_diet(Diet d, string commands)
 {
-	buffer b;
-	b.append("Your ideal diet: ");
-	b.append_diet(d);
-	print(b.to_string());
+	print("Your ideal diet: " + commands);
 	int cost = d.total_cost();
 	print("This should cost roughly " + cost.format() + " meat");
 	Range advs = d.total_adventures();
@@ -1371,6 +1462,9 @@ void main(string command)
 				break;
 			case "SIM":
 				seriouslySimulate = true;
+				break;
+			case "GLUTTONY":
+				requestGluttony = true;
 				break;
 			case "NIGHTCAP":
 				simulate = false;
@@ -1446,6 +1540,7 @@ void main(string command)
 				print("CONSUME.ash Commands:", "blue");
 				print("ALL - Fill all organs, for real.");
 				print("SIM - Present a diet that would fill you up, but don't execute it.");
+				print("GLUTTONY - Compare large foods if you know today's refund is available.");
 				print("NIGHTCAP - Fill all organs and then overdrink. Can be combined with SIM.");
 				print("ALLOWLIFETIMELIMITED - Allows once/life items like legend pizzas.");
 				print("ORGANS X Y Z - Set the amount of each organ to fill. X Y and " +
@@ -1487,13 +1582,28 @@ void main(string command)
 		}
 	}
 
+	if(requestGluttony && !gluttony_available())
+		print("Gluttony Enthusiast unavailable or already used by CONSUME. Using ordinary planning.", "blue");
+
 	if(seriouslySimulate)
 		simulate = true;
 
 	evaluate_consumables();
 
 	Diet d = get_diet(fullness, inebriety, spleen, nightcap);
-	print_diet(d);
+	buffer setup;
+	buffer meal;
+	buffer remaining;
+	buffer cleanup;
+	buffer restore;
+	if(d.refundedFood != $item[none])
+	{
+		foreach index,action in d.actions
+			if(action.organ == ORGAN_RESTORE)
+				restore.append_diet_action(action, 1, d);
+	}
+	append_diet(setup, d, meal, remaining, cleanup);
+	print_diet(d, setup.to_string() + meal.to_string() + remaining.to_string() + cleanup.to_string());
 
 	if(!simulate)
 	{
@@ -1507,10 +1617,35 @@ void main(string command)
 		{
 			set_property("autoTuxedo", "true");
 		}
-		buffer b;
-		b.append_diet(d);
-		cli_execute(b.to_string());
-		set_property("autoPinkyRing", autoPinkyRingBackup);
-		set_property("autoTuxedo", autoTuxedoBackup);
+		try
+		{
+			if(d.refundedFood == $item[none])
+			{
+				cli_execute(setup.to_string() + cleanup.to_string());
+				return;
+			}
+			if(setup.length() > 0 && !cli_execute(setup.to_string()))
+				return;
+
+			int startingFullness = my_fullness();
+			// Refresh the server's fullness before relying on the extra slot.
+			if(!cli_execute(meal.to_string()) || !cli_execute("refresh status") ||
+				my_fullness() != startingFullness + d.refundedFood.fullness - 1)
+			{
+				print("Could not confirm the Gluttony refund. Stopping before the rest of the diet.", "red");
+				cleanup.append(restore.to_string());
+				if(cleanup.length() > 0)
+					cli_execute(cleanup.to_string());
+				return;
+			}
+			set_property("_CONSUMEGluttonyUsed", "true");
+			if(remaining.length() + cleanup.length() > 0)
+				cli_execute(remaining.to_string() + cleanup.to_string());
+		}
+		finally
+		{
+			set_property("autoPinkyRing", autoPinkyRingBackup);
+			set_property("autoTuxedo", autoTuxedoBackup);
+		}
 	}
 }
