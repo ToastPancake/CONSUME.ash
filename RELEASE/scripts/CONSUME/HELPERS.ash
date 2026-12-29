@@ -7,6 +7,7 @@ Range get_adventures(item it)
 	switch(it)
 	{
 		case $item[none]: return new Range(0, 0);
+		case $item[chicken vapor]: return new Range(5, 5);
 		case $item[essential tofu]: return new Range(4, 6);
 	}
 	Range r;

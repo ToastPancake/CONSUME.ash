@@ -213,6 +213,7 @@ void evaluate_consumables()
 		spice melange,
 		fudge spork,
 		essential tofu,
+		chicken vapor,
 		milk of magnesium,
 		alien plant pod,
 		alien animal milk,
@@ -656,13 +657,16 @@ void handle_special_items(Diet d, OrganSpace space, OrganSpace max)
 		}
 	}
 
-	if(d.within_limit($item[essential tofu]))
+	foreach dailyItem in $items[essential tofu, chicken vapor]
 	{
-		DietAction useTofu;
-		useTofu.it = $item[essential tofu];
-		useTofu.organ = ORGAN_NONE;
-		if(useTofu.get_value() > 0)
-			d.add_action(useTofu);
+		if(!d.within_limit(dailyItem))
+			continue;
+
+		DietAction useDailyItem;
+		useDailyItem.it = dailyItem;
+		useDailyItem.organ = ORGAN_NONE;
+		if(useDailyItem.get_value() > 0)
+			d.add_action(useDailyItem);
 	}
 
 	if(have_skill($skill[Ancestral Recall]) && d.within_limit($item[blue mana]))

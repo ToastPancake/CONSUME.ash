@@ -52,6 +52,7 @@ is what you would want to do if you are farming barf mountain and have the songb
 * Organ cleaning consumables (hobopolis/batfellow consumables)
 * Considers cost of ingredients to make an item
 * Essential tofu
+* Chicken vapor (5 adventures once per day)
 * Ancestral Recall
 * Alien plant pod
 * Alien animal milk
